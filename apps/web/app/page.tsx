@@ -362,7 +362,11 @@ export default function Home() {
     let registration: ServiceWorkerRegistration | null = null;
     const findUpdate = () => {
       if (!navigator.onLine) return;
-      void registration?.update().catch(() => undefined);
+      void (registration ? Promise.resolve(registration) : navigator.serviceWorker.getRegistration()).then((next) => {
+        registration = next ?? null;
+        if (next?.waiting) setAppUpdate(next.waiting);
+        return next?.update();
+      }).catch(() => undefined);
     };
     const watch = (worker: ServiceWorker | null) => {
       if (!worker) return;
@@ -371,26 +375,34 @@ export default function Home() {
       });
     };
     const register = () => {
-      void navigator.serviceWorker.register("/sw.js").then((next) => {
+      void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((next) => {
         registration = next;
         if (next.waiting) setAppUpdate(next.waiting);
         watch(next.installing);
         next.addEventListener("updatefound", () => watch(next.installing));
       }).catch(() => undefined);
     };
+    const onVisible = () => { if (document.visibilityState === "visible") findUpdate(); };
     const timer = window.setInterval(findUpdate, 60 * 60 * 1000);
     window.addEventListener("online", findUpdate);
+    window.addEventListener("focus", findUpdate);
+    window.addEventListener("pageshow", findUpdate);
+    document.addEventListener("visibilitychange", onVisible);
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("online", findUpdate);
+      window.removeEventListener("focus", findUpdate);
+      window.removeEventListener("pageshow", findUpdate);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("load", register);
     };
   }, []);
 
   async function installAppUpdate() {
-    if (!appUpdate || !online || updatingApp || pendingOps > 0 || blockedOps > 0) return;
+    const editing = Boolean(document.querySelector('[role="dialog"], .modal-backdrop, .ticket-failure-backdrop'));
+    if (!appUpdate || loading || !user || editing || !online || updatingApp || pendingOps > 0) return;
     setUpdatingApp(true);
     if (user) {
       await syncOfflineQueue(user).catch(() => undefined);
@@ -402,7 +414,7 @@ export default function Home() {
       setPendingOps(summary.pending);
       setBlockedOps(summary.blocked);
       setBlockedError(summary.lastError);
-      if (summary.pending > 0 || summary.blocked > 0) {
+      if (summary.pending > 0) {
         setUpdatingApp(false);
         return;
       }
@@ -411,10 +423,10 @@ export default function Home() {
     appUpdate.postMessage("SKIP_WAITING");
   }
   useEffect(() => {
-    if (!appUpdate || !online || updatingApp) return;
+    if (!appUpdate || loading || !user || !online || updatingApp) return;
     const updateWhenSafe = () => {
       const editing = Boolean(document.querySelector('[role="dialog"], .modal-backdrop, .ticket-failure-backdrop'));
-      if (document.visibilityState === "visible" && !editing && !syncing && pendingOps === 0 && blockedOps === 0) void installAppUpdate();
+      if (document.visibilityState === "visible" && !editing && !syncing && pendingOps === 0) void installAppUpdate();
     };
     const timer = window.setTimeout(updateWhenSafe, 1500);
     const retry = window.setInterval(updateWhenSafe, 30_000);
@@ -424,7 +436,7 @@ export default function Home() {
     };
     // installAppUpdate intentionally follows the current render state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appUpdate, online, updatingApp, syncing, pendingOps, blockedOps]);
+  }, [appUpdate, loading, user, online, updatingApp, syncing, pendingOps]);
 
   if (loading)
     return (
@@ -474,8 +486,8 @@ export default function Home() {
       <section className="workspace">
         {appUpdate && (
           <div className="app-update" role="status">
-            <span><strong>Nueva versión disponible</strong><small>{!online ? "Podrás actualizar cuando recuperes conexión." : pendingOps > 0 || blockedOps > 0 ? "Se actualizará cuando terminen de sincronizarse tus cambios." : "Actualiza sin perder tu sesión ni datos guardados."}</small></span>
-            <button type="button" disabled={!online || updatingApp || pendingOps > 0 || blockedOps > 0} onClick={() => void installAppUpdate()}>{updatingApp ? "Actualizando…" : "Actualizar ahora"}</button>
+            <span><strong>Nueva versión disponible</strong><small>{!online ? "Podrás actualizar cuando recuperes conexión." : pendingOps > 0 ? "Se actualizará cuando terminen de sincronizarse tus cambios." : "Actualiza sin perder tu sesión ni datos guardados."}</small></span>
+            <button type="button" disabled={!online || updatingApp || pendingOps > 0} onClick={() => void installAppUpdate()}>{updatingApp ? "Actualizando…" : "Actualizar ahora"}</button>
           </div>
         )}
         {sessionExpired && (

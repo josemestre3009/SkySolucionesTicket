@@ -10,7 +10,7 @@ self.addEventListener("install", (event) => {
         await Promise.all(SHELL.map((path) => cache.add(path).catch(() => undefined)));
         // Cache the exact hashed assets referenced by the shell so the first visit is already offline-capable.
         try {
-          const response = await fetch("/");
+          const response = await fetch("/", { cache: "reload" });
           if (!response.ok) return;
           await cache.put("/", response.clone());
           const html = await response.text();
@@ -45,7 +45,7 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-store" })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
