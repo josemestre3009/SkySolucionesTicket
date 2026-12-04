@@ -34,6 +34,8 @@ model User {
   role                      Role
   phone                     String?
   active                    Boolean                      @default(true)
+  permissions               String[]                     @default([])
+  deletedAt                 DateTime?
   assigned                  Ticket[]                     @relation("AssignedTechnician")
   notes                     TicketNote[]
   events                    TicketEvent[]

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DailyTicketOutcome, Prisma, Role, TicketStatus } from '@prisma/client';
 import { Principal } from '../../common/principal';
+import { hasPermission, PERMISSIONS } from '../../common/permissions';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { AssignDailyTicketsDto, CreateDailyTeamDto, ExecuteDailyTicketDto, UpdateDailyTeamDto, UpdateDailyTicketOutcomeDto } from './daily-teams.dto';
 import { buildParticipantSnapshot, executionAllowed, executionTimestamp, missingNotDoneContext } from './daily-execution';
@@ -39,21 +40,22 @@ export class DailyTeamsService {
   async planning(dateText: string, principal: Principal) {
     const workDate = planningDate(dateText);
     await this.prisma.$transaction((tx) => closeStaleVisits(tx));
-    const memberScope = principal.role === Role.TECHNICIAN ? { members: { some: { technicianId: principal.id } } } : {};
+    const fullPlanning = hasPermission(principal, PERMISSIONS.TICKETS_VIEW_ALL) || hasPermission(principal, PERMISSIONS.DAILY_TEAMS_MANAGE);
+    const memberScope = fullPlanning ? {} : { members: { some: { technicianId: principal.id } } };
     const [teams, pendingReasons] = await Promise.all([
       this.prisma.dailyTeam.findMany({
         where: { workDate, ...memberScope },
         include: {
-          members: { include: { technician: { select: { id: true, name: true, active: true } } }, orderBy: { technician: { name: 'asc' } } },
+          members: { where: { technician: { deletedAt: null } }, include: { technician: { select: { id: true, name: true, active: true } } }, orderBy: { technician: { name: 'asc' } } },
           tickets: { include: { ticket: { include: ticketInclude(workDate) }, ...resultInclude }, orderBy: { createdAt: 'asc' } },
         },
         orderBy: { name: 'asc' },
       }),
       this.prisma.pendingReason.findMany({ where: { active: true }, orderBy: { name: 'asc' } }),
     ]);
-    if (principal.role === Role.TECHNICIAN) return { date: dateText, today: currentPlanningWorkDate().toISOString().slice(0, 10), teams, technicians: [], unplannedTickets: [], pendingReasons };
+    if (!fullPlanning) return { date: dateText, today: currentPlanningWorkDate().toISOString().slice(0, 10), teams, technicians: [], unplannedTickets: [], pendingReasons };
     const [technicians, unplannedTickets] = await Promise.all([
-      this.prisma.user.findMany({ where: { role: Role.TECHNICIAN, active: true }, select: { id: true, name: true, active: true }, orderBy: { name: 'asc' } }),
+      this.prisma.user.findMany({ where: { role: Role.TECHNICIAN, active: true, deletedAt: null }, select: { id: true, name: true, active: true }, orderBy: { name: 'asc' } }),
       this.prisma.ticket.findMany({
         where: { status: { not: TicketStatus.RESOLVED }, dailyTeamAssignments: { none: { workDate } } },
         include: ticketInclude(workDate),
@@ -283,21 +285,20 @@ export class DailyTeamsService {
   }
   private async assertTechnicians(ids: string[]) {
     if (!ids.length) return;
-    const count = await this.prisma.user.count({ where: { id: { in: ids }, role: Role.TECHNICIAN, active: true } });
+    const count = await this.prisma.user.count({ where: { id: { in: ids }, role: Role.TECHNICIAN, active: true, deletedAt: null } });
     if (count !== ids.length) throw new BadRequestException('Uno o más técnicos son inválidos o están inactivos.');
   }
   private assertOperationalAccess(principal: Principal, assignment: { workDate: Date; dailyTeam: { members: { technicianId: string }[] } }, executedAt: Date) {
     if (!executionAllowed(assignment.workDate, executedAt)) {
       throw new ForbiddenException('Solo se puede registrar la ejecución de la fecha actual.');
     }
-    if (principal.kind !== 'user') throw new ForbiddenException('Solo usuarios pueden registrar la ejecución diaria.');
-    if (principal.role === Role.ADMIN || principal.role === Role.TEAM_LEADER) return;
-    if (principal.role !== Role.TECHNICIAN) throw new ForbiddenException('Permiso insuficiente.');
+    if (principal.kind !== 'user' || !hasPermission(principal, PERMISSIONS.DAILY_TICKETS_EXECUTE)) throw new ForbiddenException('No tiene permiso para registrar la ejecución diaria.');
+    if (principal.role === Role.ADMIN || principal.role === Role.TEAM_LEADER || hasPermission(principal, PERMISSIONS.DAILY_TEAMS_MANAGE)) return;
     const isMember = assignment.dailyTeam.members.some((member) => member.technicianId === principal.id);
     if (!isMember) throw new ForbiddenException('Solo puede registrar visitas de su cuadrilla para el día de hoy.');
   }
   private assertHumanManager(principal: Principal) {
-    if (principal.kind !== 'user' || (principal.role !== Role.ADMIN && principal.role !== Role.TEAM_LEADER)) throw new ForbiddenException('Solo administradores y líderes pueden organizar cuadrillas.');
+    if (principal.kind !== 'user' || !hasPermission(principal, PERMISSIONS.DAILY_TEAMS_MANAGE)) throw new ForbiddenException('No tiene permiso para organizar cuadrillas.');
   }
   private async replayedOperation(id: string, principal: Principal, kind: string, teamId: string, ticketId: string): Promise<ExecutionResult | null> {
     const operation = await this.prisma.offlineOperation.findUnique({ where: { id } });
