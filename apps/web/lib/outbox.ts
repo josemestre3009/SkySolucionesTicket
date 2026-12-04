@@ -16,7 +16,7 @@ export function classifyOutboxFailure(failure: OutboxFailure): OutboxDecision {
 export function summarizeOutbox(operations: OutboxOperation[]) {
   const blocked = operations.filter((operation) => operation.status === "blocked");
   return {
-    pending: operations.length,
+    pending: operations.length - blocked.length,
     blocked: blocked.length,
     lastError: blocked.length ? blocked[blocked.length - 1].lastError ?? "Error de sincronización." : null,
   };

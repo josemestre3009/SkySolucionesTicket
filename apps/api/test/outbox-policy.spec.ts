@@ -39,6 +39,6 @@ describe('outbox failure policy', () => {
   it('summarizes pending and blocked operations with the latest error', () => {
     expect(summarizeOutbox([])).toEqual({ pending: 0, blocked: 0, lastError: null });
     expect(summarizeOutbox([operation(), operation({ id: 'op-2', status: 'blocked', lastError: 'La visita ya fue finalizada.' })]))
-      .toEqual({ pending: 2, blocked: 1, lastError: 'La visita ya fue finalizada.' });
+      .toEqual({ pending: 1, blocked: 1, lastError: 'La visita ya fue finalizada.' });
   });
 });
