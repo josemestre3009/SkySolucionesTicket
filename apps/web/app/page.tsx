@@ -239,11 +239,12 @@ export default function Home() {
     setLoading(false);
   }
 
-  async function refreshTickets(preferredId?: string) {
+  async function refreshTickets(preferredId?: string | null) {
     const list = await api<Ticket[]>("/tickets");
     setTickets(list);
-    const id = preferredId ?? selected?.id;
+    const id = preferredId === null ? null : preferredId ?? selected?.id;
     if (id) await openTicket(id, list);
+    else setSelected(null);
   }
 
   async function openTicket(id: string, source = tickets) {
@@ -532,6 +533,7 @@ export default function Home() {
                 technicians={technicians}
                 onClose={() => setSelected(null)}
                 onChanged={() => refreshTickets(selected.id)}
+                onDeleted={() => refreshTickets(null)}
               />
             ) : (
               <TicketBlank count={filtered.length} />
@@ -1539,12 +1541,14 @@ function TicketDetail({
   technicians,
   onClose,
   onChanged,
+  onDeleted,
 }: {
   ticket: Ticket;
   user: User;
   technicians: User[];
   onClose: () => void;
   onChanged: () => Promise<void>;
+  onDeleted: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -1580,7 +1584,19 @@ function TicketDetail({
     await onChanged();
     setBusy(false);
   }
+  async function deleteTicket() {
+    if (busy) return;
+    if (!window.confirm(`¿Eliminar TK-${ticket.number}? Se ocultará del sistema, pero su historial, notas y eventos se conservarán.`)) return;
+    setBusy(true);
+    setStatusError("");
+    try {
+      await api(`/tickets/${ticket.id}`, { method: "DELETE" });
+      await onDeleted();
+    } catch (caught) { setStatusError((caught as Error).message); }
+    finally { setBusy(false); }
+  }
   const canChangeStatus = canChangeTicketStatus(user, ticket);
+  const canDelete = Boolean(user.permissions?.includes("TICKETS_DELETE"));
   return (
     <section className="detail-panel">
       <div className="detail-hero">
@@ -1746,6 +1762,16 @@ function TicketDetail({
             </form>
           )}
         </section>
+        {canDelete && (
+          <section className="detail-section">
+            <div className="section-label">
+              <span>Zona de riesgo</span>
+              <Icon name="alert" />
+            </div>
+            <p className="muted">El ticket dejará de aparecer en listas y planificación. Su historial se conservará.</p>
+            <button type="button" className="danger-button" disabled={busy} onClick={deleteTicket}>Eliminar ticket</button>
+          </section>
+        )}
       </div>
       {statusError && <Toast message={statusError} close={() => setStatusError("")} />}
     </section>
@@ -2036,6 +2062,7 @@ const permissionLabels: Record<string, string> = {
   TICKETS_VIEW_ALL: "Ver todos los tickets",
   TICKETS_CREATE: "Crear tickets",
   TICKETS_UPDATE: "Editar tickets",
+  TICKETS_DELETE: "Eliminar tickets",
   TICKETS_ASSIGN: "Asignar técnicos",
   TICKETS_CHANGE_STATUS: "Cambiar estados",
   TICKETS_ADD_NOTE: "Agregar notas",

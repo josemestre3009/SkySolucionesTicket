@@ -47,7 +47,7 @@ export class DailyTeamsService {
         where: { workDate, ...memberScope },
         include: {
           members: { where: { technician: { deletedAt: null } }, include: { technician: { select: { id: true, name: true, active: true } } }, orderBy: { technician: { name: 'asc' } } },
-          tickets: { include: { ticket: { include: ticketInclude(workDate) }, ...resultInclude }, orderBy: { createdAt: 'asc' } },
+          tickets: { where: { ticket: { deletedAt: null } }, include: { ticket: { include: ticketInclude(workDate) }, ...resultInclude }, orderBy: { createdAt: 'asc' } },
         },
         orderBy: { name: 'asc' },
       }),
@@ -57,7 +57,7 @@ export class DailyTeamsService {
     const [technicians, unplannedTickets] = await Promise.all([
       this.prisma.user.findMany({ where: { role: Role.TECHNICIAN, active: true, deletedAt: null }, select: { id: true, name: true, active: true }, orderBy: { name: 'asc' } }),
       this.prisma.ticket.findMany({
-        where: { status: { not: TicketStatus.RESOLVED }, dailyTeamAssignments: { none: { workDate } } },
+        where: { deletedAt: null, status: { not: TicketStatus.RESOLVED }, dailyTeamAssignments: { none: { workDate } } },
         include: ticketInclude(workDate),
         orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'desc' }],
         take: 300,
@@ -94,7 +94,7 @@ export class DailyTeamsService {
     const team = await this.team(id);
     return this.prisma.$transaction(async (tx) => {
       await this.lockTickets(tx, dto.ticketIds);
-      const tickets = await tx.ticket.findMany({ where: { id: { in: dto.ticketIds } }, select: { id: true, status: true } });
+      const tickets = await tx.ticket.findMany({ where: { id: { in: dto.ticketIds }, deletedAt: null }, select: { id: true, status: true } });
       if (tickets.length !== dto.ticketIds.length) throw new NotFoundException('Uno o más tickets no existen.');
       if (tickets.some((ticket) => ticket.status === TicketStatus.RESOLVED)) throw new BadRequestException('No se pueden planificar tickets resueltos.');
       const existing = await tx.dailyTeamTicket.findMany({
@@ -255,10 +255,10 @@ export class DailyTeamsService {
       where: { dailyTeamId_ticketId: { dailyTeamId: teamId, ticketId } },
       include: {
         dailyTeam: { include: { members: { include: { technician: { select: { id: true, name: true, role: true } } } } } },
-        ticket: { select: { id: true, status: true } },
+        ticket: { select: { id: true, status: true, deletedAt: true } },
       },
     });
-    if (!assignment) throw new NotFoundException('Asignación no encontrada.');
+    if (!assignment || assignment.ticket.deletedAt) throw new NotFoundException('Asignación no encontrada.');
     return assignment;
   }
   private async lockTicket(tx: Prisma.TransactionClient, ticketId: string) {
