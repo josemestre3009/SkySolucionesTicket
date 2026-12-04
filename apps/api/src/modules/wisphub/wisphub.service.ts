@@ -8,6 +8,9 @@ type WispHubClient = {
   localidad?: string; ciudad?: string; telefono?: string; ip?: string; estado?: string;
   coordenadas?: string; comentarios?: string; costo_instalacion?: string; plan_internet?: { nombre?: string }; zona?: { nombre?: string };
 };
+export function wispHubPopulation(client: Pick<WispHubClient, 'ciudad' | 'localidad' | 'zona'>) {
+  return client.ciudad || client.localidad || client.zona?.nombre || '';
+}
 
 @Injectable()
 export class WispHubService {
@@ -94,7 +97,7 @@ export class WispHubService {
   private normalizeKey(value: string) { return value.trim().replace(/^Api-Key\s+/i, ''); }
   private mapClient(client: WispHubClient, fallbackIp = '') {
     const coordinates = this.coordinates(client.coordenadas);
-    return { serviceId: client.id_servicio, name: client.nombre ?? '', phone: client.telefono ?? '', email: client.email ?? '', document: client.cedula ?? '', address: client.direccion ?? '', population: client.ciudad ?? '', ip: client.ip ?? fallbackIp, status: client.estado ?? '', plan: client.plan_internet?.nombre ?? '', installationCost: client.costo_instalacion ?? '', zone: client.zona?.nombre ?? '', comments: client.comentarios ?? '', coordinates, mapUrl: coordinates ? `https://www.google.com/maps?q=${encodeURIComponent(coordinates)}` : null };
+    return { serviceId: client.id_servicio, name: client.nombre ?? '', phone: client.telefono ?? '', email: client.email ?? '', document: client.cedula ?? '', address: client.direccion ?? '', population: wispHubPopulation(client), ip: client.ip ?? fallbackIp, status: client.estado ?? '', plan: client.plan_internet?.nombre ?? '', installationCost: client.costo_instalacion ?? '', zone: client.zona?.nombre ?? '', comments: client.comentarios ?? '', coordinates, mapUrl: coordinates ? `https://www.google.com/maps?q=${encodeURIComponent(coordinates)}` : null };
   }
   private coordinates(value?: string) { const match = value?.match(/-?\d+(?:\.\d+)?\s*[, ]\s*-?\d+(?:\.\d+)?/); return match?.[0].replace(/\s+/g, '') ?? null; }
   private key() { return createHash('sha256').update(process.env.WISPHUB_ENCRYPTION_KEY ?? process.env.JWT_SECRET ?? '').digest(); }

@@ -2,6 +2,7 @@
 
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, checkHealth, isOfflineError, setOfflineUser } from "../lib/api";
+import { ticketPopulation } from "../lib/ticket-population";
 import { clearSession, deleteOperation, enqueueOperation, listOperations, markSessionExpired, operationId, saveSnapshot, updateOperation } from "../lib/offline";
 import { classifyOutboxFailure, summarizeOutbox } from "../lib/outbox";
 
@@ -3790,14 +3791,6 @@ function mapHref(ticket: Ticket) {
 }
 function canChangeTicketStatus(user: User, ticket: Ticket) {
   return user.role !== "TEAM_LEADER" && !(user.role === "TECHNICIAN" && ticket.status === "RESOLVED");
-}
-function ticketPopulation(ticket: Ticket) {
-  const generatedStart = `${ticket.category.name} - `;
-  const generatedEnd = ` - ${ticket.customer.name}`;
-  if (ticket.title.startsWith(generatedStart) && ticket.title.endsWith(generatedEnd)) {
-    return ticket.title.slice(generatedStart.length, -generatedEnd.length).trim();
-  }
-  return (ticket.customer.address || "").split(",").at(-1)?.trim() || "";
 }
 function parseFields(value: FormDataEntryValue | null) {
   return String(value || "")
