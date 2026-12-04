@@ -1845,7 +1845,6 @@ function NewTicket({
           name: form.get("customerName"),
           phone: form.get("phone") || undefined,
           document: form.get("document") || undefined,
-          email: foundClient?.email || undefined,
           address: [form.get("address"), form.get("population")]
             .filter(Boolean)
             .join(", ") || undefined,

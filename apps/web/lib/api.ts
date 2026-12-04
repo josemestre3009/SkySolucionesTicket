@@ -1,4 +1,5 @@
 import { markSessionExpired, readSession, readSnapshot, saveSession, saveSnapshot, type OfflineSession } from "./offline";
+import { userErrorMessage } from "./errors";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
 
@@ -45,8 +46,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      const message = Array.isArray(body.message) ? body.message.join(" ") : body.message;
-      throw new ApiError(message ?? "Error de comunicación.", response.status);
+      throw new ApiError(userErrorMessage(body.message, response.status), response.status);
     }
     const data = (await response.json()) as T;
     if (isRead) {
@@ -81,6 +81,6 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
       }
     }
     if (error instanceof ApiError) throw error;
-    throw new ApiError(error instanceof Error ? error.message : "Sin conexión.", undefined, true);
+    throw new ApiError("No hay conexión con el servidor. Revisa tu conexión e intenta nuevamente.", undefined, true);
   }
 }
