@@ -13,6 +13,7 @@ type User = {
   role: Role;
   active?: boolean;
   phone?: string;
+  permissions?: string[];
 };
 type View = "overview" | "planning" | "tickets" | "config";
 type Category = {
@@ -2030,6 +2031,25 @@ function NewTicket({
   );
 }
 
+const permissionLabels: Record<string, string> = {
+  TICKETS_VIEW_ALL: "Ver todos los tickets",
+  TICKETS_CREATE: "Crear tickets",
+  TICKETS_UPDATE: "Editar tickets",
+  TICKETS_ASSIGN: "Asignar técnicos",
+  TICKETS_CHANGE_STATUS: "Cambiar estados",
+  TICKETS_ADD_NOTE: "Agregar notas",
+  CUSTOMERS_MANAGE: "Gestionar clientes",
+  DAILY_PLANNING_VIEW: "Ver planificación diaria",
+  DAILY_TEAMS_MANAGE: "Organizar cuadrillas",
+  DAILY_TICKETS_EXECUTE: "Registrar ejecución diaria",
+  CATALOGS_MANAGE: "Editar categorías y motivos",
+  WISPHUB_VIEW: "Consultar WispHub",
+  WISPHUB_MANAGE: "Configurar WispHub",
+  USERS_MANAGE: "Gestionar empleados",
+  AGENTS_MANAGE: "Gestionar credenciales de agentes",
+  TECHNICIANS_VIEW: "Ver técnicos",
+};
+
 function Employees({
   currentUser,
   users,
@@ -2045,17 +2065,38 @@ function Employees({
 }) {
   const [filter, setFilter] = useState<Role | "ALL">("ALL");
   const [resetting, setResetting] = useState<User | null>(null);
+  const [editingPermissions, setEditingPermissions] = useState<User | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const visible = users.filter(
     (member) => filter === "ALL" || member.role === filter,
   );
   const technicians = users.filter((member) => member.role === "TECHNICIAN");
   const assistants = users.filter((member) => member.role === "ASSISTANT");
   async function toggle(member: User) {
-    await api(`/users/${member.id}/active`, {
-      method: "PATCH",
-      body: JSON.stringify({ active: member.active === false }),
-    });
-    await onChanged();
+    setError("");
+    try {
+      await api(`/users/${member.id}/active`, {
+        method: "PATCH",
+        body: JSON.stringify({ active: member.active === false }),
+      });
+      await onChanged();
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  }
+  async function remove(member: User) {
+    if (!window.confirm(`¿Eliminar a ${member.name}? Su historial se conservará.`)) return;
+    setDeleting(member.id);
+    setError("");
+    try {
+      await api(`/users/${member.id}`, { method: "DELETE" });
+      await onChanged();
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setDeleting(null);
+    }
   }
   return (
     <div className="page employees-page">
@@ -2136,6 +2177,7 @@ function Employees({
           <span>{visible.length} personas</span>
         </div>
         <div className="employee-grid">
+          {error && <p className="form-error">{error}</p>}
           {visible.map((member) => {
             const activeTasks = tickets.filter(
               (ticket) =>
@@ -2194,11 +2236,24 @@ function Employees({
                     ? "Activar empleado"
                     : "Desactivar acceso"}
                 </button>
+                <button
+                  className="employee-toggle employee-reset"
+                  onClick={() => setEditingPermissions(member)}
+                >
+                  Permisos ({member.permissions?.length ?? 0})
+                </button>
                 {member.id !== currentUser.id && <button
                   className="employee-toggle employee-reset"
                   onClick={() => setResetting(member)}
                 >
                   Restablecer contraseña
+                </button>}
+                {member.id !== currentUser.id && <button
+                  className="employee-toggle employee-reset employee-delete"
+                  disabled={deleting === member.id}
+                  onClick={() => remove(member)}
+                >
+                  {deleting === member.id ? "Eliminando..." : "Eliminar"}
                 </button>}
               </article>
             );
@@ -2209,6 +2264,16 @@ function Employees({
         <ResetPassword
           member={resetting}
           onClose={() => setResetting(null)}
+        />
+      )}
+      {editingPermissions && (
+        <EmployeePermissions
+          member={editingPermissions}
+          onClose={() => setEditingPermissions(null)}
+          onSaved={async () => {
+            setEditingPermissions(null);
+            await onChanged();
+          }}
         />
       )}
     </div>
@@ -2333,6 +2398,83 @@ function ResetPassword({ member, onClose }: { member: User; onClose: () => void 
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function EmployeePermissions({
+  member,
+  onClose,
+  onSaved,
+}: {
+  member: User;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<string[]>(member.permissions ?? []);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  function toggle(permission: string) {
+    setSelected((current) =>
+      current.includes(permission)
+        ? current.filter((item) => item !== permission)
+        : [...current, permission],
+    );
+  }
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      await api(`/users/${member.id}/permissions`, {
+        method: "PATCH",
+        body: JSON.stringify({ permissions: selected }),
+      });
+      await onSaved();
+    } catch (caught) {
+      setError((caught as Error).message);
+      setSaving(false);
+    }
+  }
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div className="modal employee-modal">
+        <div className="modal-heading">
+          <div>
+            <span className="eyebrow">Permisos individuales</span>
+            <h2>{member.name}</h2>
+            <p>Activa o desactiva cada capacidad para esta persona.</p>
+          </div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar">
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="employee-form-body">
+          <div className="permission-checks">
+            {Object.entries(permissionLabels).map(([permission, label]) => (
+              <label key={permission}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(permission)}
+                  onChange={() => toggle(permission)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          {error && <p className="form-error">{error}</p>}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="ghost-button" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="primary-button" disabled={saving} onClick={save}>
+            {saving ? "Guardando..." : "Guardar permisos"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -172,3 +172,9 @@ body{font-size:15px}.main-nav button{font-size:14px}.profile strong{font-size:14
 @media(max-width:480px){.team-ticket-actions select{width:100%}}
 
 .employee-reset{margin-top:8px}
+
+.employee-delete{color:var(--red)}
+.permission-checks{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:44vh;overflow:auto}
+.permission-checks label{display:flex;align-items:center;gap:8px;font-size:12px;padding:9px 10px;border:1px solid var(--line);border-radius:12px}
+.permission-checks input{width:16px;height:16px}
+@media(max-width:800px){.permission-checks{grid-template-columns:1fr}}

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DailyTicketOutcome, Prisma, Role, TicketStatus } from '@prisma/client';
 import { Principal } from '../../common/principal';
+import { hasPermission, PERMISSIONS } from '../../common/permissions';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { currentPlanningWorkDate } from '../daily-teams/planning-date';
 import { closeStaleVisits } from '../daily-teams/stale-visits';
@@ -26,7 +27,7 @@ export class TicketsService {
   constructor(private prisma: PrismaService) {}
   async list(p: Principal, status?: TicketStatus, q?: string) {
     const filters: Prisma.TicketWhereInput[] = [];
-    if (p.role === Role.TECHNICIAN) filters.push(this.technicianScope(p));
+    if (!hasPermission(p, PERMISSIONS.TICKETS_VIEW_ALL)) filters.push(this.accessScope(p));
     if (status) filters.push({ status });
     if (q) filters.push({ OR: [{ title: { contains: q, mode: 'insensitive' } }, { customer: { name: { contains: q, mode: 'insensitive' } } }] });
     return this.prisma.ticket.findMany({ where: filters.length ? { AND: filters } : {}, include, orderBy: [{ status: 'asc' }, { scheduledAt: 'asc' }, { createdAt: 'desc' }], take: 100 });
@@ -34,14 +35,14 @@ export class TicketsService {
   async get(id: string, p: Principal) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id }, include: { ...include, ...executionHistoryInclude, notes: { include: { author: { select: { name: true } }, apiClient: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, events: { include: { actor: { select: { name: true } }, apiClient: { select: { name: true } } }, orderBy: { createdAt: 'asc' } } } });
     if (!ticket) throw new NotFoundException('Ticket no encontrado.');
-    if (p.role === Role.TECHNICIAN && ticket.assignedToId !== p.id) {
+    if (!hasPermission(p, PERMISSIONS.TICKETS_VIEW_ALL) && ticket.assignedToId !== p.id) {
       const teamAccess = await this.prisma.dailyTeamTicket.count({ where: { ticketId: id, workDate: currentPlanningWorkDate(), dailyTeam: { members: { some: { technicianId: p.id } } } } });
       if (!teamAccess) throw new ForbiddenException('El ticket no está asignado a este técnico.');
     }
     return ticket;
   }
   async create(dto: CreateTicketDto, p: Principal) {
-    if (p.role === Role.TECHNICIAN) throw new ForbiddenException('Los técnicos no crean tickets.');
+    if (!hasPermission(p, PERMISSIONS.TICKETS_CREATE)) throw new ForbiddenException('No tiene permiso para crear tickets.');
     if (dto.assignedToId) await this.assertTechnician(dto.assignedToId);
     return this.prisma.$transaction(async (tx) => {
       const ticket = await tx.ticket.create({ data: { ...dto, scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : undefined, customFields: dto.customFields as Prisma.InputJsonValue ?? {}, status: TicketStatus.PENDING }, include });
@@ -90,15 +91,15 @@ export class TicketsService {
     return this.prisma.ticketNote.create({ data: { ticketId: id, body: dto.body, ...(p.kind === 'user' ? { authorId: p.id } : { apiClientId: p.id }) }, include: { author: { select: { name: true } }, apiClient: { select: { name: true } } } });
   }
   async dashboard(p: Principal) {
-    const where: Prisma.TicketWhereInput = p.role === Role.TECHNICIAN ? this.technicianScope(p) : {};
+    const where: Prisma.TicketWhereInput = hasPermission(p, PERMISSIONS.TICKETS_VIEW_ALL) ? {} : this.accessScope(p);
     const grouped = await this.prisma.ticket.groupBy({ by: ['status'], where, _count: true });
     return Object.fromEntries(Object.values(TicketStatus).map((status) => [status, grouped.find((x) => x.status === status)?._count ?? 0]));
   }
-  private technicianScope(p: Principal): Prisma.TicketWhereInput {
+  private accessScope(p: Principal): Prisma.TicketWhereInput {
     return { OR: [{ assignedToId: p.id }, { dailyTeamAssignments: { some: { workDate: currentPlanningWorkDate(), dailyTeam: { members: { some: { technicianId: p.id } } } } } }] };
   }
   private async assertTechnician(id: string) {
-    const user = await this.prisma.user.findFirst({ where: { id, role: Role.TECHNICIAN, active: true } });
+    const user = await this.prisma.user.findFirst({ where: { id, role: Role.TECHNICIAN, active: true, deletedAt: null } });
     if (!user) throw new BadRequestException('Técnico inválido o inactivo.');
   }
 }

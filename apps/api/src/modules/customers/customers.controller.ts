@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
 import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
-import { Roles } from '../../common/roles.decorator';
+import { PERMISSIONS } from '../../common/permissions';
+import { RequirePermissions } from '../../common/permissions.decorator';
 import { PrismaService } from '../../infrastructure/prisma.service';
 class CustomerDto {
   @ApiProperty() @IsString() @MinLength(2) name!: string;
@@ -18,7 +18,7 @@ class UpdateCustomerDto {
   @ApiPropertyOptional() @IsOptional() @IsString() document?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
 }
-@ApiTags('customers') @Roles(Role.ADMIN, Role.ASSISTANT) @Controller('customers')
+@ApiTags('customers') @RequirePermissions(PERMISSIONS.CUSTOMERS_MANAGE) @Controller('customers')
 export class CustomersController {
   constructor(private prisma: PrismaService) {}
   @Get() list(@Query('q') q = '') { return this.prisma.customer.findMany({ where: q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { phone: { contains: q } }, { document: { contains: q } }] } : {}, take: 50, orderBy: { name: 'asc' } }); }

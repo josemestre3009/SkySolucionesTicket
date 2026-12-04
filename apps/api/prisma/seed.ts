@@ -1,5 +1,6 @@
 import { PrismaClient, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { defaultPermissions } from '../src/common/permissions';
 
 const prisma = new PrismaClient();
 
@@ -9,7 +10,7 @@ async function main() {
   await prisma.user.upsert({
     where: { email },
     update: {},
-    create: { name: 'Administrador Sky', email, passwordHash: await argon2.hash(password), role: Role.ADMIN },
+    create: { name: 'Administrador Sky', email, passwordHash: await argon2.hash(password), role: Role.ADMIN, permissions: defaultPermissions(Role.ADMIN) },
   });
   const categories = [
     ['installation', 'Instalaciones', ['cedula', 'correo', 'plan', 'valorInstalacion', 'mapa', 'contrato', 'indicaciones']],
