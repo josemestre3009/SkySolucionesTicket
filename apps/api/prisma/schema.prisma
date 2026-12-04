@@ -129,6 +129,7 @@ model Ticket {
   customFields         Json              @default("{}")
   scheduledAt          DateTime?
   resolvedAt           DateTime?
+  deletedAt            DateTime?
   pendingNote          String?
   customerId           String            @db.Uuid
   customer             Customer          @relation(fields: [customerId], references: [id])
