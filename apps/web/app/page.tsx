@@ -483,7 +483,7 @@ export default function Home() {
         onPassword={() => setPasswordOpen(true)}
         onLogout={logout}
       />
-      <section className="workspace">
+      <section className={`workspace ${view === "tickets" ? "tickets-workspace" : ""}`}>
         {appUpdate && (
           <div className="app-update" role="status">
             <span><strong>Nueva versión disponible</strong><small>{!online ? "Podrás actualizar cuando recuperes conexión." : pendingOps > 0 ? "Se actualizará cuando terminen de sincronizarse tus cambios." : "Actualiza sin perder tu sesión ni datos guardados."}</small></span>
