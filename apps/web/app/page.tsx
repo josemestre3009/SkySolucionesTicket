@@ -1109,7 +1109,7 @@ function DailyPlanning({ user, refreshKey, onQueueChanged }: { user: User; refre
         <span><b>{occupiedIds.size}</b> técnicos asignados</span>
         {user.role !== "TECHNICIAN" && <span><b>{unplannedTickets.length}</b> sin planificar</span>}
       </div>
-      {canManage && <button className="planning-mobile-create" onClick={() => setEditor("new")}><Icon name="plus" /> Crear cuadrilla</button>}
+      {canManage && teams.length > 0 && <button className="planning-mobile-create" onClick={() => setEditor("new")}><Icon name="plus" /> Crear cuadrilla</button>}
       <nav className="planning-tabs" aria-label="Cuadrillas del día">
         {user.role !== "TECHNICIAN" && <button type="button" aria-current={activeTeamId === "unplanned" ? "true" : undefined} className={activeTeamId === "unplanned" ? "active" : ""} onClick={() => setActiveTab("unplanned")}>Sin planificar <b>{unplannedTickets.length}</b></button>}
         {teams.map((team) => <button type="button" aria-current={activeTeamId === team.id ? "true" : undefined} key={team.id} className={activeTeamId === team.id ? "active" : ""} onClick={() => setActiveTab(team.id)}>{team.name} <b>{team.tickets.length}</b></button>)}
