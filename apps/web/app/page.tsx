@@ -714,7 +714,7 @@ function Topbar({
       </div>
       <div className="top-actions">
         <button className={`sync-button ${!online || syncError || blocked ? "off" : ""} ${pending && !blocked ? "pending" : ""}`} aria-label="Actualizar datos" title={!online ? "Sin conexión" : syncing ? "Sincronizando cambios pendientes" : blocked ? blockedError ?? "Operaciones que requieren revisión" : pending ? `${pending} operación${pending === 1 ? "" : "es"} por sincronizar` : syncError ? "No se pudo actualizar" : lastSync ? `Actualizado ${new Date(lastSync).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })}` : "Actualizar"} disabled={syncing} onClick={onRefresh}><i /> <span role="status" aria-live="polite">{syncLabel}</span></button>
-        {showSearch && <button className={`search-toggle ${query ? "active" : ""}`} aria-label="Buscar tickets" aria-expanded={searchOpen} onClick={() => setSearchOpen((open) => !open)}><Icon name="search" /></button>}
+        {showSearch && !searchOpen && <button className={`search-toggle ${query ? "active" : ""}`} aria-label="Buscar tickets" aria-expanded="false" onClick={() => setSearchOpen(true)}><Icon name="search" /></button>}
         {showSearch && searchOpen && <label className="search search-expanded">
           <Icon name="search" />
           <input
@@ -724,6 +724,7 @@ function Topbar({
             placeholder="Buscar ticket o cliente"
           />
           {query && <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}><Icon name="close" /></button>}
+          {!query && <button type="button" aria-label="Cerrar búsqueda" onClick={() => setSearchOpen(false)}><Icon name="close" /></button>}
         </label>}
         {canCreate && (
           <button className="primary-button" onClick={onNew}>
