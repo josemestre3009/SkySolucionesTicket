@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, checkHealth, isOfflineError, setOfflineUser } from "../lib/api";
 import { ticketPopulation } from "../lib/ticket-population";
 import { clearSession, deleteOperation, enqueueOperation, listOperations, markSessionExpired, operationId, saveSnapshot, updateOperation } from "../lib/offline";
@@ -1558,6 +1558,7 @@ function TicketDetail({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [statusError, setStatusError] = useState("");
+  const [mapUrl, setMapUrl] = useState(typeof ticket.customFields?.mapa === "string" ? ticket.customFields.mapa : "");
   async function assign(id: string) {
     setBusy(true);
     await api(`/tickets/${ticket.id}/assignment`, {
@@ -1597,6 +1598,17 @@ function TicketDetail({
     try {
       await api(`/tickets/${ticket.id}`, { method: "DELETE" });
       await onDeleted();
+    } catch (caught) { setStatusError((caught as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function saveMap(event: FormEvent) {
+    event.preventDefault();
+    if (!validGoogleMapsUrl(mapUrl)) { setStatusError("Pega el enlace de una ubicación compartida desde Google Maps."); return; }
+    setBusy(true);
+    setStatusError("");
+    try {
+      await api(`/tickets/${ticket.id}`, { method: "PATCH", body: JSON.stringify({ customFields: { ...ticket.customFields, mapa: mapUrl.trim() } }) });
+      await onChanged();
     } catch (caught) { setStatusError((caught as Error).message); }
     finally { setBusy(false); }
   }
@@ -1658,6 +1670,15 @@ function TicketDetail({
             </div>
           </div>
         </section>
+        {ticket.category.code === "installation" && user.role === "ADMIN" && (
+          <section className="detail-section">
+            <div className="section-label"><span>Ubicación de instalación</span><Icon name="pin" /></div>
+            <form className="form-grid" onSubmit={saveMap}>
+              <Field label="Enlace compartido desde Google Maps" name="mapa" type="url" value={mapUrl} onChange={(event) => setMapUrl(event.target.value)} required wide />
+              <button className="primary-button" disabled={busy}>Guardar ubicación</button>
+            </form>
+          </section>
+        )}
         {canChangeStatus && user.role !== "TECHNICIAN" && (
           <section className="detail-section status-section">
             <div className="section-label"><span>Estado del trabajo</span><Icon name="pulse" /></div>
@@ -1872,6 +1893,12 @@ function NewTicket({
     setError("");
     const form = new FormData(event.currentTarget);
     try {
+      const installationMap = String(form.get("field-mapa") || "").trim();
+      if (category?.code === "installation" && !validGoogleMapsUrl(installationMap)) {
+        setError("Abre la ubicación en Google Maps, pulsa Compartir y pega aquí el enlace.");
+        setSaving(false);
+        return;
+      }
       const customer = await api<{ id: string }>("/customers", {
         method: "POST",
         body: JSON.stringify({
@@ -1997,7 +2024,7 @@ function NewTicket({
                   name={`field-${field}`}
                   type={field === "contrato" || field === "mapa" ? "url" : "text"}
                   required={category.code === "installation" && field === "contrato"}
-                  placeholder={field === "contrato" ? "https://..." : undefined}
+                  placeholder={field === "mapa" ? "Enlace de Compartir en Google Maps" : field === "contrato" ? "https://..." : undefined}
                 />
               ))}
             </div>
@@ -3383,6 +3410,8 @@ function Field({
   wide,
   placeholder,
   defaultValue,
+  value,
+  onChange,
 }: {
   label: string;
   name: string;
@@ -3392,6 +3421,8 @@ function Field({
   wide?: boolean;
   placeholder?: string;
   defaultValue?: string;
+  value?: string;
+  onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
     <label className={`field ${wide ? "wide" : ""}`}>
@@ -3406,6 +3437,8 @@ function Field({
         readOnly={readOnly}
         placeholder={placeholder}
         defaultValue={defaultValue}
+        value={value}
+        onChange={onChange}
       />
     </label>
   );
@@ -3818,6 +3851,16 @@ function externalHref(value: unknown) {
   if (/^https?:\/\//i.test(raw)) return raw;
   if (/^www\./i.test(raw)) return `https://${raw}`;
   return null;
+}
+function validGoogleMapsUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "maps.app.goo.gl") return url.pathname.length > 1;
+    if (!(host === "google.com" || host.endsWith(".google.com"))) return false;
+    return url.pathname.startsWith("/maps/") || url.pathname === "/maps" || (url.pathname.startsWith("/maps/place/") && url.pathname.length > 12);
+  } catch { return false; }
 }
 function mapHref(ticket: Ticket) {
   const raw = typeof ticket.customFields?.mapa === "string" ? ticket.customFields.mapa.trim() : "";
