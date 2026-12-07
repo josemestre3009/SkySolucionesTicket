@@ -1706,6 +1706,12 @@ function TicketDetail({
             </form>
           </section>
         )}
+        {ticket.category.code === "installation" && externalHref(ticket.customFields?.contrato) && (
+          <section className="detail-section">
+            <div className="section-label"><span>Contrato</span><Icon name="link" /></div>
+            <a className="secondary-button" href={externalHref(ticket.customFields.contrato)!} target="_blank" rel="noreferrer"><Icon name="link" /> Firmar contrato</a>
+          </section>
+        )}
         {canChangeStatus && user.role !== "TECHNICIAN" && (
           <section className="detail-section status-section">
             <div className="section-label"><span>Estado del trabajo</span><Icon name="pulse" /></div>
