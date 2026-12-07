@@ -1558,6 +1558,8 @@ function TicketDetail({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [statusError, setStatusError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [mapUrl, setMapUrl] = useState(typeof ticket.customFields?.mapa === "string" ? ticket.customFields.mapa : "");
   async function assign(id: string) {
     setBusy(true);
@@ -1612,8 +1614,29 @@ function TicketDetail({
     } catch (caught) { setStatusError((caught as Error).message); }
     finally { setBusy(false); }
   }
+  async function copyInformation() {
+    await navigator.clipboard.writeText(formatTicketForClipboard(ticket));
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
+  async function saveTicket(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const customFields = { ...ticket.customFields };
+    for (const key of ticket.category.fields) customFields[key] = String(form.get(`field-${key}`) ?? "").trim();
+    if (ticket.category.code === "installation" && !validGoogleMapsUrl(String(customFields.mapa || ""))) { setStatusError("Abre la ubicación en Google Maps, pulsa Compartir y pega aquí el enlace."); return; }
+    setBusy(true);
+    setStatusError("");
+    try {
+      await api(`/tickets/${ticket.id}`, { method: "PATCH", body: JSON.stringify({ title: String(form.get("title") || "").trim(), description: String(form.get("description") || "").trim(), customFields, customer: { name: String(form.get("customerName") || "").trim(), phone: String(form.get("phone") || "").trim(), email: String(form.get("email") || "").trim() || null, document: String(form.get("document") || "").trim(), address: String(form.get("address") || "").trim() } }) });
+      setEditing(false);
+      await onChanged();
+    } catch (caught) { setStatusError((caught as Error).message); }
+    finally { setBusy(false); }
+  }
   const canChangeStatus = canChangeTicketStatus(user, ticket);
   const canDelete = Boolean(user.permissions?.includes("TICKETS_DELETE"));
+  const canEdit = Boolean(user.permissions?.includes("TICKETS_UPDATE") && user.permissions?.includes("CUSTOMERS_MANAGE") && ticket.status !== "RESOLVED");
   return (
     <section className="detail-panel">
       <div className="detail-hero">
@@ -1627,7 +1650,11 @@ function TicketDetail({
           <h2>{ticket.customer.name}</h2>
           <p>{ticket.title}</p>
         </div>
-        <StatusBadge status={ticket.status} />
+        <div className="detail-hero-actions">
+          <button className="secondary-button" type="button" onClick={copyInformation}><Icon name={copied ? "check" : "clipboard"} />{copied ? "Copiado" : "Copiar información"}</button>
+          {canEdit && <button className="primary-button" type="button" onClick={() => setEditing(true)}><Icon name="settings" />Editar</button>}
+          <StatusBadge status={ticket.status} />
+        </div>
       </div>
       <div className="detail-scroll">
         {ticket.status === "PENDING" && (ticket.pendingReason?.name || ticket.pendingNote) && (
@@ -1800,6 +1827,18 @@ function TicketDetail({
         )}
       </div>
       {statusError && <Toast message={statusError} close={() => setStatusError("")} />}
+      {editing && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setEditing(false)}>
+        <form className="modal new-ticket-modal" onSubmit={saveTicket}>
+          <div className="modal-heading"><div><span className="eyebrow">TK-{ticket.number}</span><h2>Editar ticket</h2><p>Corrige la información del cliente y del servicio.</p></div><button type="button" className="icon-button" onClick={() => setEditing(false)}><Icon name="close" /></button></div>
+          <div className="form-scroll">
+            <fieldset><legend><span>1</span>Datos del cliente</legend><div className="form-grid"><Field label="Nombre completo" name="customerName" defaultValue={ticket.customer.name} required /><Field label="Teléfono" name="phone" type="tel" defaultValue={ticket.customer.phone} /><Field label="Documento" name="document" defaultValue={ticket.customer.document} /><Field label="Correo" name="email" type="email" defaultValue={ticket.customer.email} /><Field label="Dirección" name="address" defaultValue={ticket.customer.address} wide /></div></fieldset>
+            <fieldset><legend><span>2</span>Datos del servicio</legend><div className="form-grid">{ticket.category.fields.map((key) => <Field key={key} label={humanize(key)} name={`field-${key}`} type={key === "mapa" || key === "contrato" ? "url" : "text"} defaultValue={String(ticket.customFields?.[key] ?? "")} wide={key === "mapa" || key === "contrato"} />)}</div></fieldset>
+            <fieldset><legend><span>3</span>Solicitud</legend><div className="form-grid"><Field label="Asunto" name="title" defaultValue={ticket.title} required wide /><label className="field wide"><span>Descripción</span><textarea name="description" rows={3} defaultValue={ticket.description} /></label></div></fieldset>
+            {statusError && <p className="form-error">{statusError}</p>}
+          </div>
+          <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setEditing(false)}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? "Guardando..." : "Guardar cambios"}</button></div>
+        </form>
+      </div>}
     </section>
   );
 }
