@@ -1685,12 +1685,6 @@ function TicketDetail({
             </div>
           </div>
         </section>
-        {ticket.category.code === "installation" && externalHref(ticket.customFields?.contrato) && (
-          <section className="detail-section">
-            <div className="section-label"><span>Contrato</span><Icon name="link" /></div>
-            <a className="secondary-button" href={externalHref(ticket.customFields.contrato)!} target="_blank" rel="noreferrer"><Icon name="link" /> Firmar contrato</a>
-          </section>
-        )}
         {canChangeStatus && user.role !== "TECHNICIAN" && (
           <section className="detail-section status-section">
             <div className="section-label"><span>Estado del trabajo</span><Icon name="pulse" /></div>
@@ -3759,6 +3753,7 @@ function formatTicketForClipboard(ticket: Ticket) {
     mapa: "Ubicación",
     plan: "Plan",
     valorInstalacion: "Valor",
+    contrato: "Contrato",
     indicaciones: "Indicaciones",
     motivo: "Motivo",
     equipos: "Equipos",
@@ -3787,7 +3782,7 @@ function formatTicketForClipboard(ticket: Ticket) {
   ];
   if (ticket.customer.phone) lines.push(`Teléfono: ${ticket.customer.phone}`);
   if (address) lines.push(`Dirección: ${address}`);
-  const copiedFields = [...new Set([...(fieldsByCategory[ticket.category.code] ?? ticket.category.fields), "ipCliente", "mapa"])];
+  const copiedFields = [...new Set([...(fieldsByCategory[ticket.category.code] ?? ticket.category.fields), "ipCliente", "mapa", "contrato"])];
   for (const key of copiedFields) {
     const value = ticket.customFields?.[key];
     if (value !== undefined && value !== null && String(value).trim()) {
