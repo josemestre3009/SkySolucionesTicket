@@ -1560,7 +1560,6 @@ function TicketDetail({
   const [statusError, setStatusError] = useState("");
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [mapUrl, setMapUrl] = useState(typeof ticket.customFields?.mapa === "string" ? ticket.customFields.mapa : "");
   async function assign(id: string) {
     setBusy(true);
     await api(`/tickets/${ticket.id}/assignment`, {
@@ -1600,17 +1599,6 @@ function TicketDetail({
     try {
       await api(`/tickets/${ticket.id}`, { method: "DELETE" });
       await onDeleted();
-    } catch (caught) { setStatusError((caught as Error).message); }
-    finally { setBusy(false); }
-  }
-  async function saveMap(event: FormEvent) {
-    event.preventDefault();
-    if (mapUrl.trim() && !validGoogleMapsUrl(mapUrl)) { setStatusError("Pega un enlace válido compartido desde Google Maps."); return; }
-    setBusy(true);
-    setStatusError("");
-    try {
-      await api(`/tickets/${ticket.id}`, { method: "PATCH", body: JSON.stringify({ customFields: { ...ticket.customFields, mapa: mapUrl.trim() } }) });
-      await onChanged();
     } catch (caught) { setStatusError((caught as Error).message); }
     finally { setBusy(false); }
   }
@@ -1697,15 +1685,6 @@ function TicketDetail({
             </div>
           </div>
         </section>
-        {ticket.category.code === "installation" && user.role === "ADMIN" && (
-          <section className="detail-section">
-            <div className="section-label"><span>Ubicación de instalación</span><Icon name="pin" /></div>
-            <form className="form-grid" onSubmit={saveMap}>
-              <Field label="Enlace compartido desde Google Maps (opcional)" name="mapa" type="url" value={mapUrl} onChange={(event) => setMapUrl(event.target.value)} wide />
-              <button className="primary-button" disabled={busy}>Guardar ubicación</button>
-            </form>
-          </section>
-        )}
         {ticket.category.code === "installation" && externalHref(ticket.customFields?.contrato) && (
           <section className="detail-section">
             <div className="section-label"><span>Contrato</span><Icon name="link" /></div>
