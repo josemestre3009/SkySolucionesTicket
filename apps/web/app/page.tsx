@@ -1605,7 +1605,7 @@ function TicketDetail({
   }
   async function saveMap(event: FormEvent) {
     event.preventDefault();
-    if (!validGoogleMapsUrl(mapUrl)) { setStatusError("Pega el enlace de una ubicación compartida desde Google Maps."); return; }
+    if (mapUrl.trim() && !validGoogleMapsUrl(mapUrl)) { setStatusError("Pega un enlace válido compartido desde Google Maps."); return; }
     setBusy(true);
     setStatusError("");
     try {
@@ -1624,7 +1624,7 @@ function TicketDetail({
     const form = new FormData(event.currentTarget);
     const customFields = { ...ticket.customFields };
     for (const key of ticket.category.fields) customFields[key] = String(form.get(`field-${key}`) ?? "").trim();
-    if (ticket.category.code === "installation" && !validGoogleMapsUrl(String(customFields.mapa || ""))) { setStatusError("Abre la ubicación en Google Maps, pulsa Compartir y pega aquí el enlace."); return; }
+    if (ticket.category.code === "installation" && customFields.mapa && !validGoogleMapsUrl(String(customFields.mapa))) { setStatusError("Pega un enlace válido compartido desde Google Maps."); return; }
     setBusy(true);
     setStatusError("");
     try {
@@ -1701,7 +1701,7 @@ function TicketDetail({
           <section className="detail-section">
             <div className="section-label"><span>Ubicación de instalación</span><Icon name="pin" /></div>
             <form className="form-grid" onSubmit={saveMap}>
-              <Field label="Enlace compartido desde Google Maps" name="mapa" type="url" value={mapUrl} onChange={(event) => setMapUrl(event.target.value)} required wide />
+              <Field label="Enlace compartido desde Google Maps (opcional)" name="mapa" type="url" value={mapUrl} onChange={(event) => setMapUrl(event.target.value)} wide />
               <button className="primary-button" disabled={busy}>Guardar ubicación</button>
             </form>
           </section>
@@ -1933,8 +1933,8 @@ function NewTicket({
     const form = new FormData(event.currentTarget);
     try {
       const installationMap = String(form.get("field-mapa") || "").trim();
-      if (category?.code === "installation" && !validGoogleMapsUrl(installationMap)) {
-        setError("Abre la ubicación en Google Maps, pulsa Compartir y pega aquí el enlace.");
+      if (category?.code === "installation" && installationMap && !validGoogleMapsUrl(installationMap)) {
+        setError("Pega un enlace válido compartido desde Google Maps.");
         setSaving(false);
         return;
       }
