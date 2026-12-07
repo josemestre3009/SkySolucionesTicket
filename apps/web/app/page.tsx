@@ -437,7 +437,6 @@ export default function Home() {
     // installAppUpdate intentionally follows the current render state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appUpdate, loading, user, online, updatingApp, syncing, pendingOps]);
-
   if (loading)
     return (
       <div className="boot">
@@ -445,7 +444,7 @@ export default function Home() {
         <p>Preparando tu jornada...</p>
       </div>
     );
-  if (!user) return <Login onLogin={load} />;
+  if (!user || sessionExpired) return <Login onLogin={load} />;
 
   const filtered = tickets.filter((ticket) => {
     const text =
@@ -488,12 +487,6 @@ export default function Home() {
           <div className="app-update" role="status">
             <span><strong>Nueva versión disponible</strong><small>{!online ? "Podrás actualizar cuando recuperes conexión." : pendingOps > 0 ? "Se actualizará cuando terminen de sincronizarse tus cambios." : "Actualiza sin perder tu sesión ni datos guardados."}</small></span>
             <button type="button" disabled={!online || updatingApp || pendingOps > 0} onClick={() => void installAppUpdate()}>{updatingApp ? "Actualizando…" : "Actualizar ahora"}</button>
-          </div>
-        )}
-        {sessionExpired && (
-          <div className="session-expired" role="alert">
-            <span>Tu sesión expiró. Puedes seguir consultando los datos guardados; las operaciones pendientes se sincronizarán al iniciar sesión de nuevo.</span>
-            <button className="text-button" onClick={() => void logout()}>Iniciar sesión</button>
           </div>
         )}
         <Topbar
