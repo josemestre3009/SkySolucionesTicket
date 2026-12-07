@@ -1632,16 +1632,16 @@ function TicketDetail({
           <Icon name="back" />
         </button>
         <div>
-          <span className="ticket-code">
-            TK-{ticket.number} · {ticket.category.name}
-          </span>
+          <div className="ticket-identity">
+            <span className="ticket-code">TK-{ticket.number} · {ticket.category.name}</span>
+            <StatusBadge status={ticket.status} />
+          </div>
           <h2>{ticket.customer.name}</h2>
           <p>{ticket.title}</p>
         </div>
         <div className="detail-hero-actions">
-          <button className="secondary-button" type="button" onClick={copyInformation}><Icon name={copied ? "check" : "clipboard"} />{copied ? "Copiado" : "Copiar información"}</button>
-          {canEdit && <button className="primary-button" type="button" onClick={() => setEditing(true)}><Icon name="settings" />Editar</button>}
-          <StatusBadge status={ticket.status} />
+          <button className="secondary-button" type="button" title="Copiar información" aria-label="Copiar información" onClick={copyInformation}><Icon name={copied ? "check" : "clipboard"} /><span>{copied ? "Copiado" : "Copiar"}</span></button>
+          {canEdit && <button className="primary-button" type="button" title="Editar ticket" aria-label="Editar ticket" onClick={() => setEditing(true)}><Icon name="settings" /><span>Editar</span></button>}
         </div>
       </div>
       <div className="detail-scroll">
