@@ -1,4 +1,5 @@
 import { BadGatewayException, BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { UpdateWispHubSettingsDto } from './wisphub.dto';
@@ -10,6 +11,13 @@ type WispHubClient = {
 };
 export function wispHubPopulation(client: Pick<WispHubClient, 'ciudad' | 'localidad' | 'zona'>) {
   return client.ciudad || client.localidad || client.zona?.nombre || '';
+}
+export function wispHubCoordinates(value?: string) {
+  const match = value?.trim().match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!match) return null;
+  const latitude = Number(match[1]);
+  const longitude = Number(match[2]);
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? `${match[1]},${match[2]}` : null;
 }
 
 @Injectable()
@@ -43,7 +51,7 @@ export class WispHubService {
     url.searchParams.set('limit', '2');
     const response = await this.request(url, this.decrypt(settings.apiKeyEncrypted));
     const body = await response.json() as { count?: number; results?: WispHubClient[] };
-    const client = body.results?.find((item) => item.ip === ip) ?? body.results?.[0];
+    const client = body.results?.find((item) => item.ip === ip);
     if (!client) return { found: false, ip };
     return { found: true, client: this.mapClient(client, ip) };
   }
@@ -73,6 +81,35 @@ export class WispHubService {
     return { ok: true, message: 'Conexión con WispHub exitosa.' };
   }
 
+  async syncTicketLocations() {
+    const tickets = await this.prisma.ticket.findMany({ where: { deletedAt: null }, select: { id: true, number: true, customFields: true } });
+    const result = { updated: 0, withoutIp: [] as number[], withoutCoordinates: [] as number[], failed: [] as number[] };
+    for (let index = 0; index < tickets.length; index += 5) {
+      await Promise.all(tickets.slice(index, index + 5).map(async (ticket) => {
+        const fields = ticket.customFields && typeof ticket.customFields === 'object' && !Array.isArray(ticket.customFields)
+          ? { ...(ticket.customFields as Record<string, unknown>) }
+          : {};
+        const ip = typeof fields.ipCliente === 'string' ? fields.ipCliente.trim() : '';
+        if (!ip) { result.withoutIp.push(ticket.number); return; }
+        try {
+          const lookup = await this.lookupByIp(ip);
+          if (!lookup.found || !lookup.client?.mapUrl) { result.withoutCoordinates.push(ticket.number); return; }
+          await this.prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "Ticket" WHERE "id" = ${ticket.id}::uuid FOR UPDATE`;
+            const current = await tx.ticket.findUnique({ where: { id: ticket.id }, select: { customFields: true } });
+            const latestFields = current?.customFields && typeof current.customFields === 'object' && !Array.isArray(current.customFields)
+              ? { ...(current.customFields as Record<string, unknown>) }
+              : {};
+            latestFields.mapa = lookup.client.mapUrl;
+            await tx.ticket.update({ where: { id: ticket.id }, data: { customFields: latestFields as Prisma.InputJsonValue } });
+          });
+          result.updated += 1;
+        } catch { result.failed.push(ticket.number); }
+      }));
+    }
+    return result;
+  }
+
   private getSettings() { return this.prisma.wispHubSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }); }
 
   private async request(url: URL, apiKey: string) {
@@ -96,10 +133,9 @@ export class WispHubService {
 
   private normalizeKey(value: string) { return value.trim().replace(/^Api-Key\s+/i, ''); }
   private mapClient(client: WispHubClient, fallbackIp = '') {
-    const coordinates = this.coordinates(client.coordenadas);
+    const coordinates = wispHubCoordinates(client.coordenadas);
     return { serviceId: client.id_servicio, name: client.nombre ?? '', phone: client.telefono ?? '', email: client.email ?? '', document: client.cedula ?? '', address: client.direccion ?? '', population: wispHubPopulation(client), ip: client.ip ?? fallbackIp, status: client.estado ?? '', plan: client.plan_internet?.nombre ?? '', installationCost: client.costo_instalacion ?? '', zone: client.zona?.nombre ?? '', comments: client.comentarios ?? '', coordinates, mapUrl: coordinates ? `https://www.google.com/maps?q=${encodeURIComponent(coordinates)}` : null };
   }
-  private coordinates(value?: string) { const match = value?.match(/-?\d+(?:\.\d+)?\s*[, ]\s*-?\d+(?:\.\d+)?/); return match?.[0].replace(/\s+/g, '') ?? null; }
   private key() { return createHash('sha256').update(process.env.WISPHUB_ENCRYPTION_KEY ?? process.env.JWT_SECRET ?? '').digest(); }
   private encrypt(value: string) { const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', this.key(), iv); const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]); return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.'); }
   private decrypt(value: string) { const [iv, tag, encrypted] = value.split('.'); const decipher = createDecipheriv('aes-256-gcm', this.key(), Buffer.from(iv, 'base64url')); decipher.setAuthTag(Buffer.from(tag, 'base64url')); return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8'); }

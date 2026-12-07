@@ -14,4 +14,5 @@ export class WispHubController {
   @RequirePermissions(PERMISSIONS.WISPHUB_MANAGE) @Post('test') test() { return this.service.test(); }
   @RequirePermissions(PERMISSIONS.WISPHUB_VIEW) @Post('lookup') lookup(@Body() dto: WispHubLookupDto) { return this.service.lookupByIp(dto.ip); }
   @RequirePermissions(PERMISSIONS.WISPHUB_VIEW) @Get('installations') installations() { return this.service.installations(); }
+  @RequirePermissions(PERMISSIONS.WISPHUB_MANAGE) @Post('sync-ticket-locations') syncTicketLocations() { return this.service.syncTicketLocations(); }
 }
