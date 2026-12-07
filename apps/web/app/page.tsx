@@ -1883,7 +1883,7 @@ function NewTicket({
             .join(", ") || undefined,
         }),
       });
-      const customFields = Object.fromEntries(
+      const customFields: Record<string, unknown> = Object.fromEntries(
         (category?.fields || [])
           .map((field) => [
             field,
@@ -1899,6 +1899,8 @@ function NewTicket({
           ])
           .filter(([, value]) => value),
       );
+      if (foundClient?.ip) customFields.ipCliente = foundClient.ip;
+      if (foundClient?.mapUrl) customFields.mapa = foundClient.mapUrl;
       const ticket = await api<Ticket>("/tickets", {
         method: "POST",
         body: JSON.stringify({
@@ -3697,6 +3699,7 @@ function formatTicketForClipboard(ticket: Ticket) {
       : ticket.customer.address;
   const fieldLabels: Record<string, string> = {
     ipCliente: "IP",
+    mapa: "Ubicación",
     plan: "Plan",
     valorInstalacion: "Valor",
     indicaciones: "Indicaciones",
@@ -3727,7 +3730,8 @@ function formatTicketForClipboard(ticket: Ticket) {
   ];
   if (ticket.customer.phone) lines.push(`Teléfono: ${ticket.customer.phone}`);
   if (address) lines.push(`Dirección: ${address}`);
-  for (const key of fieldsByCategory[ticket.category.code] ?? ticket.category.fields) {
+  const copiedFields = [...new Set([...(fieldsByCategory[ticket.category.code] ?? ticket.category.fields), "ipCliente", "mapa"])];
+  for (const key of copiedFields) {
     const value = ticket.customFields?.[key];
     if (value !== undefined && value !== null && String(value).trim()) {
       lines.push(`${fieldLabels[key] ?? humanize(key)}: ${String(value).trim()}`);
