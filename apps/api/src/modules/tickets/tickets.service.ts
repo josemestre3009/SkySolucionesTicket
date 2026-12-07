@@ -9,6 +9,16 @@ import { blocksGenericTransition, canTransition } from './domain/ticket-workflow
 import { AddNoteDto, AssignTicketDto, ChangeStatusDto, CreateTicketDto, UpdateTicketDto } from './tickets.dto';
 
 const include = { customer: true, category: true, assignedTo: { select: { id: true, name: true } }, pendingReason: true } as const;
+export function validGoogleMapsUrl(value: unknown) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:') return false;
+    const host = url.hostname.toLowerCase();
+    if (host === 'maps.app.goo.gl') return url.pathname.length > 1;
+    return (host === 'google.com' || host.endsWith('.google.com')) && (url.pathname === '/maps' || url.pathname.startsWith('/maps/'));
+  } catch { return false; }
+}
 const executionHistoryInclude = Prisma.validator<Prisma.TicketInclude>()({
   dailyTeamAssignments: {
     orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
@@ -45,6 +55,8 @@ export class TicketsService {
     if (!hasPermission(p, PERMISSIONS.TICKETS_CREATE)) throw new ForbiddenException('No tiene permiso para crear tickets.');
     if (dto.assignedToId) await this.assertTechnician(dto.assignedToId);
     return this.prisma.$transaction(async (tx) => {
+      const category = await tx.ticketCategory.findUnique({ where: { id: dto.categoryId }, select: { code: true } });
+      if (category?.code === 'installation' && !validGoogleMapsUrl(dto.customFields?.mapa)) throw new BadRequestException('La instalación requiere un enlace compartido desde Google Maps.');
       const ticket = await tx.ticket.create({ data: { ...dto, scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : undefined, customFields: dto.customFields as Prisma.InputJsonValue ?? {}, status: TicketStatus.PENDING }, include });
       await tx.ticketEvent.create({ data: { ticketId: ticket.id, type: 'TICKET_CREATED', data: { status: ticket.status }, ...actorData(p) } });
       return ticket;
@@ -63,10 +75,17 @@ export class TicketsService {
   }
   async update(id: string, dto: UpdateTicketDto, p: Principal) {
     await this.get(id, p);
-    const { scheduledAt, customFields, ...rest } = dto;
+    const { scheduledAt, customFields, customer, ...rest } = dto;
     return this.prisma.$transaction(async (tx) => {
       const ticket = await this.lockActiveTicket(tx, id);
       if (ticket.status === TicketStatus.RESOLVED) throw new BadRequestException('Un ticket resuelto no puede editarse.');
+      if (customer && !hasPermission(p, PERMISSIONS.CUSTOMERS_MANAGE)) throw new ForbiddenException('No tiene permiso para editar clientes.');
+      const category = dto.categoryId
+        ? await tx.ticketCategory.findUnique({ where: { id: dto.categoryId }, select: { code: true } })
+        : await tx.ticketCategory.findUnique({ where: { id: ticket.categoryId }, select: { code: true } });
+      const currentFields = ticket.customFields && typeof ticket.customFields === 'object' && !Array.isArray(ticket.customFields) ? ticket.customFields as Record<string, unknown> : {};
+      if (category?.code === 'installation' && !validGoogleMapsUrl(customFields?.mapa ?? currentFields.mapa)) throw new BadRequestException('La instalación requiere un enlace compartido desde Google Maps.');
+      if (customer) await tx.customer.update({ where: { id: ticket.customerId }, data: customer });
       const updated = await tx.ticket.update({ where: { id }, data: { ...rest, ...(scheduledAt ? { scheduledAt: new Date(scheduledAt) } : {}), ...(customFields ? { customFields: customFields as Prisma.InputJsonValue } : {}) }, include });
       await tx.ticketEvent.create({ data: { ticketId: id, type: 'TICKET_UPDATED', data: { fields: Object.keys(dto) }, ...actorData(p) } });
       return updated;
